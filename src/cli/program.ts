@@ -1,70 +1,48 @@
+import { formatError } from "./errors.js"
 import { Command } from "commander"
-import { createRequire } from "module"
+import { createRequire } from "node:module"
 import { loadConfig } from "../lib/config.js"
 import { createContext, type CLIContext } from "./context.js"
 import { registerCommands } from "../commands/index.js"
-
-const require = createRequire(import.meta.url)
-const pkg = require("../../package.json") as { version: string }
-
-export interface GlobalOptions {
-  json: boolean
-  testnet: boolean
+const pkg = createRequire(import.meta.url)("../../package.json") as {
+  version: string
 }
-
 export function createProgram(): Command {
   const program = new Command()
-
-  program
     .name("hl")
-    .description("CLI for Hyperliquid DEX")
+    .description(
+      "Hyperliquid CLI — readable trading commands plus every API method as JSON",
+    )
     .version(pkg.version)
-    .option("--json", "Output in JSON format", false)
-    .option("--testnet", "Use testnet instead of mainnet", false)
-    .hook("preAction", async (thisCommand) => {
-      const opts = thisCommand.opts() as GlobalOptions
-      const config = loadConfig(opts.testnet)
-      const context = createContext(config)
-
-      // Store context on the command for subcommands to access
-      thisCommand.setOptionValue("_context", context)
-      thisCommand.setOptionValue("_outputOptions", { json: opts.json })
-
-      // Store start time for timing
-      thisCommand.setOptionValue("_startTime", performance.now())
-    })
-    .hook("postAction", (thisCommand) => {
-      const opts = thisCommand.opts() as GlobalOptions
-      const startTime = thisCommand.opts()._startTime as number | undefined
-
-      // Only show timing for non-JSON output
-      if (!opts.json && startTime !== undefined) {
-        const duration = (performance.now() - startTime) / 1000
-        console.log(`\nCompleted in ${duration.toFixed(2)}s`)
-      }
-    })
-
+    .option(
+      "--json",
+      "JSON output for errors, account and utility commands",
+      false,
+    )
+    .option("--testnet", "Use testnet", false)
+    .option(
+      "--account <alias>",
+      "Select a saved account (otherwise the default)",
+    )
+  program.configureOutput({
+    outputError: (message, write) =>
+      write(
+        formatError(new Error(message.replace(/^error: /, "").trimEnd()), {
+          json: !!program.opts().json,
+        }),
+      ),
+  })
   registerCommands(program)
-
+  program.addHelpText(
+    "after",
+    "\nStart here:\n  hl account add           save a read-only, agent or master account\n  hl price BTC ETH         mid prices\n  hl positions             your positions across all DEXs\n  hl buy 0.01 BTC          market order (asks before signing)\n  hl capabilities          every mapped API method\n  hl schema exchange order parameters of one API method\n\nTrading commands print tables (--json for data). info/exchange return JSON; ws streams NDJSON.\n",
+  )
   return program
 }
-
 export function getContext(command: Command): CLIContext {
-  let current: Command | null = command
-  while (current) {
-    const ctx = current.opts()._context as CLIContext | undefined
-    if (ctx) return ctx
-    current = current.parent
-  }
-  throw new Error("Context not found")
+  const opts = command.optsWithGlobals()
+  return createContext(loadConfig(!!opts.testnet, opts.account))
 }
-
 export function getOutputOptions(command: Command): { json: boolean } {
-  let current: Command | null = command
-  while (current) {
-    const opts = current.opts()._outputOptions as { json: boolean } | undefined
-    if (opts) return opts
-    current = current.parent
-  }
-  return { json: false }
+  return { json: !!command.optsWithGlobals().json }
 }
