@@ -1,6 +1,6 @@
 {
   "name": "hyperliquid-cli",
-  "version": "1.0.0-beta.1",
+  "version": "1.0.0",
   "description": "CLI tool for Hyperliquid DEX",
   "author": "Chris Ling",
   "license": "MIT",
@@ -71,5 +71,11 @@
   "packageManager": "pnpm@9.15.0+sha512.76e2379760a4328ec4415815bcd6628dee727af3779aaa4c914e3944156c4299921a89f976381ee107d41f12cfa4b66681ca9c718f0668fa0831ed4c6d8ba56c",
   "publishConfig": {
     "access": "public"
+  },
+  "pnpm": {
+    "overrides": {
+      "ws@>=8.0.0 <8.23.1": "8.23.1",
+      "cross-spawn@>=7.0.0 <7.1.2": "7.1.2"
+    }
   }
 }
