@@ -19,6 +19,8 @@ try {
   const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
   assert.equal(hl('--version').trim(), pkg.version)
   assert.match(hl('ws', 'l2', '--help'), /--coin/)
+  assert.match(hl('buy', '--help'), /500usd/)
+  assert.match(hl('--help'), /positions/)
   assert.match(hl('info', 'allMids', '--dry-run'), /ALL_DEXS/)
   hl('account', 'add', '--alias', 'smoke', '--user', '0x0000000000000000000000000000000000000001')
   assert.match(hl('account', 'ls'), /smoke/)

@@ -11,7 +11,7 @@ export function createProgram(): Command {
   const program = new Command()
     .name("hl")
     .description(
-      "Hyperliquid API CLI — account-aware JSON commands and shared streams",
+      "Hyperliquid CLI — readable trading commands plus every API method as JSON",
     )
     .version(pkg.version)
     .option(
@@ -35,7 +35,7 @@ export function createProgram(): Command {
   registerCommands(program)
   program.addHelpText(
     "after",
-    "\nStart here:\n  hl account add --help\n  hl info --help\n  hl ws --help\n  hl exchange --help\n  hl schema exchange order\n\nAPI commands return JSON; streams return NDJSON. No timing text is written to stdout.\n",
+    "\nStart here:\n  hl account add           save a read-only, agent or master account\n  hl price BTC ETH         mid prices\n  hl positions             your positions across all DEXs\n  hl buy 0.01 BTC          market order (asks before signing)\n  hl capabilities          every mapped API method\n  hl schema exchange order parameters of one API method\n\nTrading commands print tables (--json for data). info/exchange return JSON; ws streams NDJSON.\n",
   )
   return program
 }
