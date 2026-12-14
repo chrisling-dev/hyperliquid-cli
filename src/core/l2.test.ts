@@ -39,6 +39,8 @@ it("shares identical tuples, isolates different aggregation, and closes only unu
   const releaseB = await broker.add("l2", { coin: "BTC", nSigFigs: null }, b)
   const releaseC = await broker.add("l2", { coin: "BTC", nSigFigs: 5, mantissa: 2 }, c)
   expect(feeds).toHaveLength(2)
+  // Documented request shape: unset s/m are omitted rather than sent as null.
+  expect(feeds[0].payload).toEqual({ type: "l2", c: "BTC" })
   expect(feeds[1].payload).toEqual({ type: "l2", c: "BTC", s: 5, m: 2 })
   feeds[0].deliver(snapshot)
   expect(a).toHaveBeenCalledTimes(1)
@@ -57,4 +59,15 @@ it("shares identical tuples, isolates different aggregation, and closes only unu
   await releaseC()
   expect(feeds[1].close).toHaveBeenCalledTimes(1)
   expect(broker.size).toBe(0)
+})
+it("applies documented uncompressed diffs: removal indexes refer to the previous book, then upserts by price", () => {
+  const state = new L2State("BTC")
+  state.apply(snapshot)
+  const book = state.apply({ u: { c: "BTC", t: 5, l: [[{ p: "99", s: "4" }], [{ p: "101.5", s: "2" }]], r: [[0], [0]] } })
+  expect(book).toEqual({
+    coin: "BTC",
+    time: 5,
+    levels: [[{ px: "99", sz: "4", n: null }], [{ px: "101.5", sz: "2", n: null }]],
+  })
+  expect(() => state.apply({ u: { c: "BTC", t: 6, l: [[], []], r: [[3], []] } })).toThrow("resynchronized")
 })

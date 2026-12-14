@@ -169,3 +169,114 @@ it("signs reviewed deployer extensions and rejects their obsolete shapes", async
     ),
   ).rejects.toThrow("testnet-only")
 })
+
+it("signs HIP-3* deployer variants from the reviewed docs and keeps SDK variants on the SDK path", async () => {
+  const { signsAsExtension } = await import("./extensions.js")
+  const perpDeploy = getMethod("exchange", "perpDeploy")
+  const mixedCase = "0xAbCdEf0123456789abcdef0123456789ABCDEF01"
+  const schema = {
+    fullName: "Test venue",
+    collateralToken: 0,
+    oracleUpdater: null,
+    starSchema: { blockPortfolioMargin: true },
+  }
+  const registerAsset2 = {
+    maxGas: null,
+    assetRequest: {
+      coin: "test:BTC",
+      szDecimals: 3,
+      oraclePx: "100000.0",
+      marginTableId: 1,
+      marginMode: "normal",
+    },
+    dex: "test",
+    schema,
+  }
+  const star = resolveInput(perpDeploy, { registerAsset2 }, config)
+  expect(signsAsExtension("perpDeploy", star)).toBe(true)
+  await execute(perpDeploy, star, config)
+  const signed = mocks.request.mock.calls.at(-1)![1].action
+  // SDK canonicalization still applies; starSchema is appended, not stripped.
+  expect(Object.keys(signed.registerAsset2.schema)).toEqual([
+    "fullName",
+    "collateralToken",
+    "oracleUpdater",
+    "starSchema",
+  ])
+  expect(signed.registerAsset2.assetRequest.oraclePx).toBe("100000")
+
+  const { starSchema: _, ...regular } = schema
+  const sdk = resolveInput(
+    perpDeploy,
+    { registerAsset2: { ...registerAsset2, schema: regular } },
+    config,
+  )
+  expect(signsAsExtension("perpDeploy", sdk)).toBe(false)
+
+  const block = resolveInput(
+    perpDeploy,
+    { star: { dex: "test", operation: { blockPortfolioMargin: false } } },
+    config,
+  )
+  await execute(perpDeploy, block, config)
+  expect(mocks.request.mock.calls.at(-1)![1].action).toEqual({
+    type: "perpDeploy",
+    star: { dex: "test", operation: { blockPortfolioMargin: false } },
+  })
+
+  const grants = resolveInput(
+    perpDeploy,
+    {
+      setSubDeployers: {
+        dex: "test",
+        subDeployers: [
+          { variant: { hip3Star: "blockPortfolioMargin" }, user: mixedCase, allowed: true },
+          { variant: "setOracle", user: mixedCase, allowed: true },
+        ],
+      },
+    },
+    config,
+  )
+  expect(signsAsExtension("perpDeploy", grants)).toBe(true)
+  await execute(perpDeploy, grants, config)
+  expect(
+    mocks.request.mock.calls.at(-1)![1].action.setSubDeployers.subDeployers[0],
+  ).toEqual({
+    variant: { hip3Star: "blockPortfolioMargin" },
+    user: mixedCase.toLowerCase(),
+    allowed: true,
+  })
+  const plainGrant = resolveInput(
+    perpDeploy,
+    {
+      setSubDeployers: {
+        dex: "test",
+        subDeployers: [{ variant: "setOracle", user: mixedCase, allowed: true }],
+      },
+    },
+    config,
+  )
+  expect(signsAsExtension("perpDeploy", plainGrant)).toBe(false)
+  expect(() =>
+    resolveInput(
+      perpDeploy,
+      {
+        setSubDeployers: {
+          dex: "test",
+          subDeployers: [{ variant: { hip3Star: "typo" }, user: mixedCase, allowed: true }],
+        },
+      },
+      config,
+    ),
+  ).toThrow()
+
+  // Custom-signed addresses must match the server's lowercase encoding.
+  const proxy = resolveInput(
+    perpDeploy,
+    { star: { dex: "test", operation: { proxy: [mixedCase, { modifyApproval: true }] } } },
+    config,
+  )
+  expect(proxy).toEqual({
+    star: { dex: "test", operation: { proxy: [mixedCase.toLowerCase(), { modifyApproval: true }] } },
+  })
+})

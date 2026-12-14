@@ -1,6 +1,6 @@
-import { inflateRawSync } from "node:zlib"
 import { WebSocketTransport } from "@nktkas/hyperliquid"
 import type { Listener, Subscription } from "./broker.js"
+import { decodeCompressed } from "./diff-feed.js"
 
 type Level = { px: string; sz: string; n: number | null }
 type Book = { coin: string; time: number; levels: [Level[], Level[]] }
@@ -11,6 +11,9 @@ type Diff = {
 }
 type Frame = { s: Book } | { u: Diff } | { c: string }
 
+// Documented semantics: the first message is a WsBook snapshot. Each diff first
+// removes levels by index in the previous book (`r`), then adds or replaces levels
+// by price (`l`). Diffs omit order counts.
 // Each decoder belongs to exactly one wire subscription. Never infer aggregation
 // from a price grid: coarser grids overlap finer grids and cannot identify a stream.
 export class L2State {
@@ -22,9 +25,8 @@ export class L2State {
       if (frame.s.coin !== this.coin) return
       this.book = structuredClone(frame.s)
     } else {
-      const diff: Diff = "u" in frame ? frame.u : JSON.parse(
-        inflateRawSync(Buffer.from(frame.c, "base64"), { maxOutputLength: 1024 * 1024 }).toString(),
-      )
+      // Documented: diffs arrive uncompressed under `u` or compressed under `c`.
+      const diff = ("u" in frame ? frame.u : decodeCompressed(frame.c)) as Diff
       if (diff.c !== this.coin || !this.book) return
       const next = structuredClone(this.book)
       for (const side of [0, 1] as const) {
@@ -60,7 +62,12 @@ export async function subscribeL2(
   let stopped = false
   const reset = () => state.reset()
   transport.socket.addEventListener("close", reset)
-  const payload = { type: "l2", c: params.coin, s: params.nSigFigs ?? null, m: params.mantissa ?? null }
+  // Documented request: { type: "l2", c, s?, m? }. Omit unset aggregation fields.
+  const payload = {
+    type: "l2", c: params.coin,
+    ...(params.nSigFigs != null ? { s: params.nSigFigs } : {}),
+    ...(params.mantissa != null ? { m: params.mantissa } : {}),
+  }
   try {
     const subscription = await transport.subscribe<Frame>("l2", payload, (event) => {
       if (stopped) return

@@ -25,7 +25,11 @@ export const extensions = [
     family,
     name: "allMids",
     permission: "public" as const,
-    description: "Mid prices across all DEXs by default. Use --dex '' for native markets or --dex xyz for one venue.",
+    description:
+      "Mid prices across all DEXs by default. Use --dex '' for native markets or --dex xyz for one venue." +
+      (family === "ws"
+        ? " Deprecated upstream for streaming; prefer ws fastAssetCtxs."
+        : ""),
     schema: v.object({
       type: v.literal("allMids"),
       dex: v.optional(v.pipe(v.string(), v.description(
@@ -37,7 +41,7 @@ export const extensions = [
     family: "ws",
     name: "l2",
     permission: "public",
-    description: "Undocumented compressed order book; emits reconstructed snapshots. Isolated by coin and aggregation.",
+    description: "Compressed order book (subscription l2); emits reconstructed full books. Isolated by coin and aggregation.",
     schema: v.pipe(v.object({
       type: v.literal("l2"),
       coin: v.pipe(v.string(), v.minLength(1)),
@@ -45,6 +49,22 @@ export const extensions = [
       mantissa: v.optional(v.nullable(v.picklist([2, 5]))),
     }), v.check((p) => p.mantissa == null || p.nSigFigs === 5,
       "mantissa requires nSigFigs=5")),
+  },
+  // Compressed diff feeds. Core decodes them and emits the documented diffs;
+  // a client joining a shared feed first receives the merged current state.
+  {
+    family: "ws",
+    name: "pac",
+    permission: "public",
+    description: "Perp asset contexts for every DEX as [dex, ctxs] pairs. First event is a snapshot; later events carry only changed fields ({} if unchanged).",
+    schema: v.object({ type: v.literal("pac") }),
+  },
+  {
+    family: "ws",
+    name: "sac",
+    permission: "public",
+    description: "Spot asset contexts keyed by coin. First event is a snapshot; later events carry only changed coins and fields.",
+    schema: v.object({ type: v.literal("sac") }),
   },
   {
     family: "info",
@@ -84,7 +104,13 @@ import {
   OrderRequest,
   CancelRequest,
 } from "@nktkas/hyperliquid/api/exchange"
-const address = v.pipe(v.string(), v.regex(/^0x[0-9a-fA-F]{40}$/))
+// Lowercase like the SDK's Address schema: the signed msgpack hash must match the
+// server's canonical (lowercase) address encoding.
+const address = v.pipe(
+  v.string(),
+  v.regex(/^0x[0-9a-fA-F]{40}$/),
+  v.transform((s) => s.toLowerCase()),
+)
 const venue = v.pipe(v.string(), v.regex(/^[a-z]{2,4}$/))
 const pair = v.tuple([v.string(), v.string()])
 const pairs = v.pipe(
@@ -181,9 +207,48 @@ const star = v.object({
   operation: v.union([
     v.object({ proxy: v.tuple([address, proxy]) }),
     v.object({ setOracle: v.object({ oraclePxs: pairs }) }),
+    v.object({ blockPortfolioMargin: v.boolean() }),
   ]),
 })
+const starOperations = [
+  "modifyApproval",
+  "modifyBackstopLiquidatorApproval",
+  "setReduceOnly",
+  "cancel",
+  "cancelAll",
+  "order",
+  "sendAsset",
+  "setOracle",
+  "blockPortfolioMargin",
+] as const
+type SdkVariant = { entries: Record<string, { entries: Record<string, unknown> }> }
+const sdkPerpVariant = (key: string) =>
+  (PerpDeployRequest.entries.action.options as unknown as SdkVariant[]).find(
+    (option) => key in option.entries,
+  )!.entries[key]
+// HIP-3* venues are created by adding starSchema to PerpDexSchemaInput. The docs do
+// not list its position; it is appended after the SDK's fields (unverified on testnet).
+const starRegistration = (key: "registerAsset" | "registerAsset2") => {
+  const base = sdkPerpVariant(key)
+  const schema = (base.entries.schema as unknown as {
+    wrapped: { entries: Record<string, v.GenericSchema> }
+  }).wrapped
+  return v.object({
+    type: v.literal("perpDeploy"),
+    [key]: v.object({
+      ...(base.entries as Record<string, v.GenericSchema>),
+      schema: v.object({
+        ...schema.entries,
+        starSchema: v.object({ blockPortfolioMargin: v.boolean() }),
+      }),
+    }),
+  })
+}
+// Star registrations precede the SDK variant, whose object schema would otherwise
+// accept and silently strip starSchema.
 const perp = v.union([
+  starRegistration("registerAsset2"),
+  starRegistration("registerAsset"),
   PerpDeployRequest.entries.action,
   v.object({
     type: v.literal("perpDeploy"),
@@ -207,6 +272,23 @@ const perp = v.union([
     ),
   }),
   v.object({ type: v.literal("perpDeploy"), star }),
+  // String grants use the SDK variant above; HIP-3* grants are objects.
+  v.object({
+    type: v.literal("perpDeploy"),
+    setSubDeployers: v.object({
+      dex: v.string(),
+      subDeployers: v.array(
+        v.object({
+          variant: v.union([
+            v.string(),
+            v.object({ hip3Star: v.picklist(starOperations) }),
+          ]),
+          user: address,
+          allowed: v.boolean(),
+        }),
+      ),
+    }),
+  }),
 ])
 const spot = v.union([
   SpotDeployRequest.entries.action,
@@ -276,12 +358,32 @@ export const deployerExtensions = [
     schema: v.object({ ...SpotDeployRequest.entries, action: spot }),
   },
 ] as const
-export const customVariants: Record<string, string[]> = {
-  perpDeploy: ["setFundingClamps", "setDeployerFees", "star"],
-  spotDeploy: [
-    "enableAlignedQuoteToken",
-    "disableAlignedQuoteToken",
-    "setTokenAnnotation",
-    "setDeployerLabel",
-  ],
+type Params = Record<string, unknown>
+const hasAny = (params: Params, keys: string[]) =>
+  keys.some((key) => key in params)
+const field = (value: unknown, key: string): unknown =>
+  value && typeof value === "object"
+    ? (value as Record<string, unknown>)[key]
+    : undefined
+// Variants signed directly from the reviewed extension schema. Others in the same
+// action use the SDK's canonicalization/signing adapter.
+const customVariants: Record<string, (params: Params) => boolean> = {
+  perpDeploy: (params) =>
+    hasAny(params, ["setFundingClamps", "setDeployerFees", "star"]) ||
+    ["registerAsset", "registerAsset2"].some(
+      (key) => field(field(params[key], "schema"), "starSchema") != null,
+    ) ||
+    ((field(params.setSubDeployers, "subDeployers") as unknown[]) ?? []).some(
+      (row) => typeof field(row, "variant") === "object",
+    ),
+  spotDeploy: (params) =>
+    hasAny(params, [
+      "enableAlignedQuoteToken",
+      "disableAlignedQuoteToken",
+      "setTokenAnnotation",
+      "setDeployerLabel",
+    ]),
+}
+export function signsAsExtension(name: string, params: Params): boolean {
+  return !customVariants[name] || customVariants[name](params)
 }

@@ -142,7 +142,9 @@ for (const method of methods) {
   if (method.family === "info" && method.name === "allPerpMetas")
     method.description = "Retrieve perpetual metadata across all DEXs in one request; includes HIP-3 venues."
   if (method.family === "ws" && method.name === "allDexsAssetCtxs")
-    method.description = "Stream asset contexts across all perpetual DEXs in one subscription; grouped by DEX."
+    method.description = "Stream asset contexts across all perpetual DEXs in one subscription; grouped by DEX. Deprecated upstream; prefer ws pac."
+  if (method.family === "ws" && method.name === "fastAssetCtxs")
+    method.description = "Mark and mid prices for all perp and spot assets keyed by coin. First event is a snapshot; later events carry only changed coins and fields."
   if (method.family === "info" && ["meta", "metaAndAssetCtxs"].includes(method.name))
     method.description += " Single DEX only. For all venues use info allPerpMetas and ws allDexsAssetCtxs; ALL_DEXS is not supported here."
 }

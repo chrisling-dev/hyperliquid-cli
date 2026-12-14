@@ -168,3 +168,12 @@ it("defaults mid prices to all DEXs while preserving explicit venue selection", 
   }
   expect(validateInput(getMethod("info", "metaAndAssetCtxs"), {})).toEqual({})
 })
+
+it("maps the documented compressed pac and sac subscriptions without parameters", () => {
+  for (const name of ["pac", "sac"]) {
+    const method = getMethod("ws", name)
+    expect(method.permission).toBe("public")
+    expect(validateInput(method, {})).toEqual({})
+    expect(() => validateInput(method, { dex: "" })).toThrow()
+  }
+})

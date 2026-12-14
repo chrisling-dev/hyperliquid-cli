@@ -1,5 +1,5 @@
 import { HttpTransport, InfoClient } from "@nktkas/hyperliquid"
-import { customVariants } from "./extensions.js"
+import { signsAsExtension } from "./extensions.js"
 import { signL1Action } from "@nktkas/hyperliquid/signing"
 import type { Address } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
@@ -90,8 +90,7 @@ export async function execute(
   }
   if (
     method.schemaName === "extension" &&
-    (!customVariants[method.name] ||
-      customVariants[method.name].some((key) => key in params))
+    signsAsExtension(method.name, params)
   ) {
     const nonce = nextNonce(wallet.address, config.testnet)
     const action = { type: method.name, ...params }

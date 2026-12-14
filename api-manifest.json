@@ -2950,7 +2950,7 @@
       "name": "allDexsAssetCtxs",
       "sdkName": "allDexsAssetCtxs",
       "permission": "public",
-      "description": "Stream asset contexts across all perpetual DEXs in one subscription; grouped by DEX.",
+      "description": "Stream asset contexts across all perpetual DEXs in one subscription; grouped by DEX. Deprecated upstream; prefer ws pac.",
       "vault": false,
       "expires": false,
       "userSigned": false,
@@ -3175,7 +3175,7 @@
       "name": "fastAssetCtxs",
       "sdkName": "fastAssetCtxs",
       "permission": "public",
-      "description": "ws fastAssetCtxs",
+      "description": "Mark and mid prices for all perp and spot assets keyed by coin. First event is a snapshot; later events carry only changed coins and fields.",
       "vault": false,
       "expires": false,
       "userSigned": false,
@@ -12345,7 +12345,7 @@
       "name": "allMids",
       "sdkName": "allMids",
       "permission": "public",
-      "description": "Mid prices across all DEXs by default. Use --dex '' for native markets or --dex xyz for one venue.",
+      "description": "Mid prices across all DEXs by default. Use --dex '' for native markets or --dex xyz for one venue. Deprecated upstream for streaming; prefer ws fastAssetCtxs.",
       "vault": false,
       "expires": false,
       "userSigned": false,
@@ -12380,7 +12380,7 @@
       "name": "l2",
       "sdkName": "l2",
       "permission": "public",
-      "description": "Undocumented compressed order book; emits reconstructed snapshots. Isolated by coin and aggregation.",
+      "description": "Compressed order book (subscription l2); emits reconstructed full books. Isolated by coin and aggregation.",
       "vault": false,
       "expires": false,
       "userSigned": false,
@@ -12438,6 +12438,50 @@
               2,
               5
             ]
+          }
+        }
+      }
+    },
+    {
+      "family": "ws",
+      "name": "pac",
+      "sdkName": "pac",
+      "permission": "public",
+      "description": "Perp asset contexts for every DEX as [dex, ctxs] pairs. First event is a snapshot; later events carry only changed fields ({} if unchanged).",
+      "vault": false,
+      "expires": false,
+      "userSigned": false,
+      "parameters": {},
+      "request": {
+        "type": "object",
+        "optional": false,
+        "properties": {
+          "type": {
+            "type": "literal",
+            "optional": false,
+            "const": "pac"
+          }
+        }
+      }
+    },
+    {
+      "family": "ws",
+      "name": "sac",
+      "sdkName": "sac",
+      "permission": "public",
+      "description": "Spot asset contexts keyed by coin. First event is a snapshot; later events carry only changed coins and fields.",
+      "vault": false,
+      "expires": false,
+      "userSigned": false,
+      "parameters": {},
+      "request": {
+        "type": "object",
+        "optional": false,
+        "properties": {
+          "type": {
+            "type": "literal",
+            "optional": false,
+            "const": "sac"
           }
         }
       }
@@ -14010,8 +14054,35 @@
                 "optional": false,
                 "properties": {
                   "variant": {
-                    "type": "string",
-                    "optional": false
+                    "type": "union",
+                    "optional": false,
+                    "options": [
+                      {
+                        "type": "string",
+                        "optional": false
+                      },
+                      {
+                        "type": "object",
+                        "optional": false,
+                        "properties": {
+                          "hip3Star": {
+                            "type": "picklist",
+                            "optional": false,
+                            "options": [
+                              "modifyApproval",
+                              "modifyBackstopLiquidatorApproval",
+                              "setReduceOnly",
+                              "cancel",
+                              "cancelAll",
+                              "order",
+                              "sendAsset",
+                              "setOracle",
+                              "blockPortfolioMargin"
+                            ]
+                          }
+                        }
+                      }
+                    ]
                   },
                   "user": {
                     "type": "string",
@@ -14561,6 +14632,16 @@
                       }
                     }
                   }
+                },
+                {
+                  "type": "object",
+                  "optional": false,
+                  "properties": {
+                    "blockPortfolioMargin": {
+                      "type": "boolean",
+                      "optional": false
+                    }
+                  }
                 }
               ]
             }
@@ -14575,6 +14656,269 @@
             "type": "union",
             "optional": false,
             "options": [
+              {
+                "type": "object",
+                "optional": false,
+                "properties": {
+                  "type": {
+                    "type": "literal",
+                    "optional": false,
+                    "const": "perpDeploy"
+                  },
+                  "registerAsset2": {
+                    "type": "object",
+                    "optional": false,
+                    "properties": {
+                      "maxGas": {
+                        "type": "union",
+                        "optional": false,
+                        "options": [
+                          {
+                            "type": "string",
+                            "optional": false
+                          },
+                          {
+                            "type": "number",
+                            "optional": false
+                          }
+                        ]
+                      },
+                      "assetRequest": {
+                        "type": "object",
+                        "optional": false,
+                        "properties": {
+                          "coin": {
+                            "type": "string",
+                            "optional": false
+                          },
+                          "szDecimals": {
+                            "type": "union",
+                            "optional": false,
+                            "options": [
+                              {
+                                "type": "string",
+                                "optional": false
+                              },
+                              {
+                                "type": "number",
+                                "optional": false
+                              }
+                            ]
+                          },
+                          "oraclePx": {
+                            "type": "union",
+                            "optional": false,
+                            "options": [
+                              {
+                                "type": "string",
+                                "optional": false
+                              },
+                              {
+                                "type": "number",
+                                "optional": false
+                              }
+                            ]
+                          },
+                          "marginTableId": {
+                            "type": "union",
+                            "optional": false,
+                            "options": [
+                              {
+                                "type": "string",
+                                "optional": false
+                              },
+                              {
+                                "type": "number",
+                                "optional": false
+                              }
+                            ]
+                          },
+                          "marginMode": {
+                            "type": "picklist",
+                            "optional": false,
+                            "options": [
+                              "strictIsolated",
+                              "noCross",
+                              "normal"
+                            ]
+                          }
+                        }
+                      },
+                      "dex": {
+                        "type": "string",
+                        "optional": false
+                      },
+                      "schema": {
+                        "type": "object",
+                        "optional": false,
+                        "properties": {
+                          "fullName": {
+                            "type": "string",
+                            "optional": false
+                          },
+                          "collateralToken": {
+                            "type": "union",
+                            "optional": false,
+                            "options": [
+                              {
+                                "type": "string",
+                                "optional": false
+                              },
+                              {
+                                "type": "number",
+                                "optional": false
+                              }
+                            ]
+                          },
+                          "oracleUpdater": {
+                            "type": "string",
+                            "optional": false
+                          },
+                          "starSchema": {
+                            "type": "object",
+                            "optional": false,
+                            "properties": {
+                              "blockPortfolioMargin": {
+                                "type": "boolean",
+                                "optional": false
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "optional": false,
+                "properties": {
+                  "type": {
+                    "type": "literal",
+                    "optional": false,
+                    "const": "perpDeploy"
+                  },
+                  "registerAsset": {
+                    "type": "object",
+                    "optional": false,
+                    "properties": {
+                      "maxGas": {
+                        "type": "union",
+                        "optional": false,
+                        "options": [
+                          {
+                            "type": "string",
+                            "optional": false
+                          },
+                          {
+                            "type": "number",
+                            "optional": false
+                          }
+                        ]
+                      },
+                      "assetRequest": {
+                        "type": "object",
+                        "optional": false,
+                        "properties": {
+                          "coin": {
+                            "type": "string",
+                            "optional": false
+                          },
+                          "szDecimals": {
+                            "type": "union",
+                            "optional": false,
+                            "options": [
+                              {
+                                "type": "string",
+                                "optional": false
+                              },
+                              {
+                                "type": "number",
+                                "optional": false
+                              }
+                            ]
+                          },
+                          "oraclePx": {
+                            "type": "union",
+                            "optional": false,
+                            "options": [
+                              {
+                                "type": "string",
+                                "optional": false
+                              },
+                              {
+                                "type": "number",
+                                "optional": false
+                              }
+                            ]
+                          },
+                          "marginTableId": {
+                            "type": "union",
+                            "optional": false,
+                            "options": [
+                              {
+                                "type": "string",
+                                "optional": false
+                              },
+                              {
+                                "type": "number",
+                                "optional": false
+                              }
+                            ]
+                          },
+                          "onlyIsolated": {
+                            "type": "boolean",
+                            "optional": false
+                          }
+                        }
+                      },
+                      "dex": {
+                        "type": "string",
+                        "optional": false
+                      },
+                      "schema": {
+                        "type": "object",
+                        "optional": false,
+                        "properties": {
+                          "fullName": {
+                            "type": "string",
+                            "optional": false
+                          },
+                          "collateralToken": {
+                            "type": "union",
+                            "optional": false,
+                            "options": [
+                              {
+                                "type": "string",
+                                "optional": false
+                              },
+                              {
+                                "type": "number",
+                                "optional": false
+                              }
+                            ]
+                          },
+                          "oracleUpdater": {
+                            "type": "string",
+                            "optional": false
+                          },
+                          "starSchema": {
+                            "type": "object",
+                            "optional": false,
+                            "properties": {
+                              "blockPortfolioMargin": {
+                                "type": "boolean",
+                                "optional": false
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
               {
                 "type": "variant",
                 "optional": false,
@@ -15872,8 +16216,88 @@
                                 }
                               }
                             }
+                          },
+                          {
+                            "type": "object",
+                            "optional": false,
+                            "properties": {
+                              "blockPortfolioMargin": {
+                                "type": "boolean",
+                                "optional": false
+                              }
+                            }
                           }
                         ]
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "optional": false,
+                "properties": {
+                  "type": {
+                    "type": "literal",
+                    "optional": false,
+                    "const": "perpDeploy"
+                  },
+                  "setSubDeployers": {
+                    "type": "object",
+                    "optional": false,
+                    "properties": {
+                      "dex": {
+                        "type": "string",
+                        "optional": false
+                      },
+                      "subDeployers": {
+                        "type": "array",
+                        "optional": false,
+                        "items": {
+                          "type": "object",
+                          "optional": false,
+                          "properties": {
+                            "variant": {
+                              "type": "union",
+                              "optional": false,
+                              "options": [
+                                {
+                                  "type": "string",
+                                  "optional": false
+                                },
+                                {
+                                  "type": "object",
+                                  "optional": false,
+                                  "properties": {
+                                    "hip3Star": {
+                                      "type": "picklist",
+                                      "optional": false,
+                                      "options": [
+                                        "modifyApproval",
+                                        "modifyBackstopLiquidatorApproval",
+                                        "setReduceOnly",
+                                        "cancel",
+                                        "cancelAll",
+                                        "order",
+                                        "sendAsset",
+                                        "setOracle",
+                                        "blockPortfolioMargin"
+                                      ]
+                                    }
+                                  }
+                                }
+                              ]
+                            },
+                            "user": {
+                              "type": "string",
+                              "optional": false
+                            },
+                            "allowed": {
+                              "type": "boolean",
+                              "optional": false
+                            }
+                          }
+                        }
                       }
                     }
                   }
